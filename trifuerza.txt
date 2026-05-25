@@ -1,0 +1,202 @@
+#include<iostream>
+
+#include<glad/glad.h>
+
+#include<GLFW/glfw3.h>
+
+
+
+#include"shaderClass.h"
+
+#include"VAO.h"
+
+#include"VBO.h"
+
+#include"EBO.h"
+
+
+
+
+
+
+
+// Definimos las coordenadas del triángulo (Normalizadas de -1 a 1)
+
+GLfloat vertices[] =
+
+{//        coordenadas /   colores //
+
+-0.5f, -0.5f * float(sqrt(3)) / 3, 0.0f,  0.969f, 0.925f, 0.157f,
+
+0.5f, -0.5f * float(sqrt(3)) / 3, 0.0f,  0.969f, 0.925f, 0.157f,
+
+0.0f,  0.5f * float(sqrt(3)) * 2 / 3, 0.0f,0.969f, 0.722f, 0.157f,
+
+-0.25f, 0.5f * float(sqrt(3)) / 6, 0.0f,0.969f, 0.824f, 0.157f,
+
+0.25f, 0.5f * float(sqrt(3)) / 6, 0.0f,0.969f, 0.824f, 0.157f,
+
+0.0f, -0.5f * float(sqrt(3)) / 3, 0.0f,  0.969f, 0.925f, 0.157f,
+
+
+
+}; // ¡Importante este punto y coma! :(
+
+
+
+GLuint indices[] =
+
+{
+
+0,3,5,
+
+3,2,4,
+
+5,4,1
+
+};
+
+
+
+int main()
+
+{
+
+// INICIALIZACIÓN
+
+glfwInit(); // Inicializa la librería GLFW para manejar ventanas
+
+
+
+// Configuramos GLFW para que use OpenGL 3.3 en perfil CORE (moderno)
+
+glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+
+glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+
+glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+
+
+
+
+
+// CREACIÓN DE VENTANA
+
+GLFWwindow* window = glfwCreateWindow(800, 800, "Triangulo OpenGL", NULL, NULL);
+
+if (window == NULL)
+
+{
+
+std::cout << "Fallo al crear la ventana GLFW" << std::endl;
+
+glfwTerminate();
+
+return -1;
+
+}
+
+glfwMakeContextCurrent(window); // Hace que la ventana sea el contexto principal de dibujo
+
+
+
+// Carga los punteros de las funciones de OpenGL mediante GLAD
+
+gladLoadGL();
+
+
+// Define el área donde OpenGL dibujará (coincide con el tamaño de la ventana)
+
+glViewport(0, 0, 800, 800);
+
+
+
+
+
+Shader shaderProgram("default.vert", "default.frag");
+
+
+
+VAO VAO1;
+
+VAO1.Bind();
+
+
+
+VBO VBO1(vertices, sizeof(vertices));
+
+EBO EBO1(indices, sizeof(indices));
+
+
+
+VAO1.LinkAttrib(VBO1, 0, 3, GL_FLOAT, 6 * sizeof(float), (void*)0);
+
+VAO1.LinkAttrib(VBO1, 1, 3, GL_FLOAT, 6 * sizeof(float), (void*)(3*sizeof(float)));
+
+VAO1.Unbind();
+
+VBO1.Unbind();
+
+EBO1.Unbind();
+
+
+
+//BUCLE DE RENDERIZADO
+
+while (!glfwWindowShouldClose(window))
+
+{
+
+// Color de fondo
+
+glClearColor(0.490f, 0.910f, 0.894f, 1.0f);//verde 0.600f, 0.910f, 0.490f, 1.0f
+
+glClear(GL_COLOR_BUFFER_BIT); // Limpia la pantalla con el color anterior
+
+
+
+// Indicamos qué programa de shaders usar
+
+shaderProgram.Activate();
+
+// Activamos nuestro VAO (que ya sabe dónde están los vértices)
+
+VAO1.Bind();
+
+// Dibujamos el triángulo: tipo primitivo, inicio, cantidad de vértices
+
+glDrawElements(GL_TRIANGLES, 9, GL_UNSIGNED_INT, 0);
+
+
+
+// Intercambia el buffer que se está dibujando por el que se va a mostrar (Double Buffering)
+
+glfwSwapBuffers(window);
+
+// Captura eventos como cerrar la ventana o pulsar teclas
+
+glfwPollEvents();
+
+}
+
+
+
+//LIMPIEZA FINAL
+
+VAO1.Delete();
+
+VBO1.Delete();
+
+EBO1.Delete();
+
+shaderProgram.Delete();
+
+
+
+glfwDestroyWindow(window);
+
+glfwTerminate(); // Cierra GLFW
+
+return 0;
+
+}
