@@ -1,0 +1,600 @@
+#include <iostream>
+#include <vector>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+#include <glad/glad.h>
+#include <GLFW/glfw3.h>
+
+#include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
+
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.h"
+
+// ======================================================
+// VERTEX
+// ======================================================
+struct Vertex
+{
+    glm::vec3 position;
+    glm::vec2 texCoords;
+    glm::vec3 normal;
+};
+
+// ======================================================
+// SHADERS
+// ======================================================
+const char* vertexShaderSource = R"(
+#version 330 core
+
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec2 aTex;
+layout(location = 2) in vec3 aNormal;
+
+out vec2 TexCoords;
+out vec3 Normal;
+out vec3 FragPos;
+
+uniform mat4 model;
+uniform mat4 view;
+uniform mat4 projection;
+
+void main()
+{
+    FragPos = vec3(model * vec4(aPos, 1.0));
+
+    Normal = mat3(transpose(inverse(model))) * aNormal;
+
+    TexCoords = aTex;
+
+    gl_Position =
+        projection *
+        view *
+        vec4(FragPos, 1.0);
+}
+)";
+
+const char* fragmentShaderSource = R"(
+#version 330 core
+
+out vec4 FragColor;
+
+in vec2 TexCoords;
+in vec3 Normal;
+in vec3 FragPos;
+
+uniform sampler2D texture1;
+
+void main()
+{
+    vec3 lightPos = vec3(20.0, 30.0, 20.0);
+
+    vec3 norm = normalize(Normal);
+
+    vec3 lightDir =
+        normalize(lightPos - FragPos);
+
+    float diff =
+        max(dot(norm, lightDir), 0.25);
+
+    vec4 texColor =
+        texture(texture1, TexCoords);
+
+    FragColor =
+        vec4(texColor.rgb * diff, texColor.a);
+}
+)";
+
+// ======================================================
+// CARGADOR OBJ
+// ======================================================
+bool cargarOBJ(
+    const std::string& ruta,
+    std::vector<Vertex>& vertices)
+{
+    std::ifstream file(ruta);
+
+    if (!file.is_open())
+    {
+        std::cout << "ERROR OBJ\n";
+        return false;
+    }
+
+    std::vector<glm::vec3> posiciones;
+    std::vector<glm::vec2> uvs;
+    std::vector<glm::vec3> normales;
+
+    std::string line;
+
+    while (getline(file, line))
+    {
+        std::stringstream ss(line);
+
+        std::string tipo;
+
+        ss >> tipo;
+
+        // POSICIONES
+        if (tipo == "v")
+        {
+            glm::vec3 pos;
+
+            ss >> pos.x >> pos.y >> pos.z;
+
+            posiciones.push_back(pos);
+        }
+
+        // UV
+        else if (tipo == "vt")
+        {
+            glm::vec2 uv;
+
+            ss >> uv.x >> uv.y;
+
+            uv.y = 1.0f - uv.y;
+
+            uvs.push_back(uv);
+        }
+
+        // NORMALES
+        else if (tipo == "vn")
+        {
+            glm::vec3 normal;
+
+            ss >> normal.x >> normal.y >> normal.z;
+
+            normales.push_back(normal);
+        }
+
+        // CARAS
+        else if (tipo == "f")
+        {
+            std::vector<std::string> faceVertices;
+
+            std::string vertexData;
+
+            while (ss >> vertexData)
+            {
+                faceVertices.push_back(vertexData);
+            }
+
+            // TRIANGULAR
+            for (size_t i = 1;
+                 i < faceVertices.size() - 1;
+                 i++)
+            {
+                std::string triangle[3] =
+                {
+                    faceVertices[0],
+                    faceVertices[i],
+                    faceVertices[i + 1]
+                };
+
+                for (int j = 0; j < 3; j++)
+                {
+                    std::stringstream fs(triangle[j]);
+
+                    std::string p, t, n;
+
+                    getline(fs, p, '/');
+                    getline(fs, t, '/');
+                    getline(fs, n, '/');
+
+                    Vertex vert;
+
+                    // POSITION
+                    int posIndex =
+                        std::stoi(p) - 1;
+
+                    vert.position =
+                        posiciones[posIndex];
+
+                    // UV
+                    if (!t.empty())
+                    {
+                        int texIndex =
+                            std::stoi(t) - 1;
+
+                        if (texIndex >= 0 &&
+                            texIndex < uvs.size())
+                        {
+                            vert.texCoords =
+                                uvs[texIndex];
+                        }
+                    }
+                    else
+                    {
+                        vert.texCoords =
+                            glm::vec2(0.0f);
+                    }
+
+                    // NORMAL
+                    if (!n.empty())
+                    {
+                        int normalIndex =
+                            std::stoi(n) - 1;
+
+                        if (normalIndex >= 0 &&
+                            normalIndex < normales.size())
+                        {
+                            vert.normal =
+                                normales[normalIndex];
+                        }
+                    }
+                    else
+                    {
+                        vert.normal =
+                            glm::vec3(0.0f, 1.0f, 0.0f);
+                    }
+
+                    vertices.push_back(vert);
+                }
+            }
+        }
+    }
+
+    file.close();
+
+    std::cout << "OBJ cargado correctamente\n";
+
+    std::cout << "Vertices: "
+              << vertices.size()
+              << std::endl;
+
+    return true;
+}
+
+// ======================================================
+// TEXTURA
+// ======================================================
+GLuint cargarTextura(const char* ruta)
+{
+    GLuint texture;
+
+    glGenTextures(1, &texture);
+
+    glBindTexture(GL_TEXTURE_2D, texture);
+
+    glTexParameteri(
+        GL_TEXTURE_2D,
+        GL_TEXTURE_WRAP_S,
+        GL_REPEAT);
+
+    glTexParameteri(
+        GL_TEXTURE_2D,
+        GL_TEXTURE_WRAP_T,
+        GL_REPEAT);
+
+    glTexParameteri(
+        GL_TEXTURE_2D,
+        GL_TEXTURE_MIN_FILTER,
+        GL_LINEAR_MIPMAP_LINEAR);
+
+    glTexParameteri(
+        GL_TEXTURE_2D,
+        GL_TEXTURE_MAG_FILTER,
+        GL_LINEAR);
+
+    stbi_set_flip_vertically_on_load(true);
+
+    int width, height, channels;
+
+    unsigned char* data =
+        stbi_load(
+            ruta,
+            &width,
+            &height,
+            &channels,
+            0);
+
+    if (data)
+    {
+        GLenum format;
+
+        if (channels == 1)
+            format = GL_RED;
+        else if (channels == 3)
+            format = GL_RGB;
+        else
+            format = GL_RGBA;
+
+        glTexImage2D(
+            GL_TEXTURE_2D,
+            0,
+            format,
+            width,
+            height,
+            0,
+            format,
+            GL_UNSIGNED_BYTE,
+            data);
+
+        glGenerateMipmap(GL_TEXTURE_2D);
+
+        std::cout << "TEXTURA CARGADA\n";
+    }
+    else
+    {
+        std::cout << "ERROR TEXTURA\n";
+
+        std::cout
+            << stbi_failure_reason()
+            << std::endl;
+    }
+
+    stbi_image_free(data);
+
+    return texture;
+}
+
+// ======================================================
+// MAIN
+// ======================================================
+int main()
+{
+    glfwInit();
+
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
+
+    glfwWindowHint(
+        GLFW_OPENGL_PROFILE,
+        GLFW_OPENGL_CORE_PROFILE);
+
+    GLFWwindow* window =
+        glfwCreateWindow(
+            800,
+            800,
+            "OBJ + TEXTURA",
+            NULL,
+            NULL);
+
+    if (!window)
+    {
+        glfwTerminate();
+        return -1;
+    }
+
+    glfwMakeContextCurrent(window);
+
+    if (!gladLoadGLLoader(
+        (GLADloadproc)glfwGetProcAddress))
+    {
+        return -1;
+    }
+
+    glViewport(0, 0, 800, 800);
+
+    glEnable(GL_DEPTH_TEST);
+
+    glEnable(GL_CULL_FACE);
+
+    glCullFace(GL_BACK);
+
+    // ======================================================
+    // SHADERS
+    // ======================================================
+    GLuint vertexShader =
+        glCreateShader(GL_VERTEX_SHADER);
+
+    glShaderSource(
+        vertexShader,
+        1,
+        &vertexShaderSource,
+        NULL);
+
+    glCompileShader(vertexShader);
+
+    GLuint fragmentShader =
+        glCreateShader(GL_FRAGMENT_SHADER);
+
+    glShaderSource(
+        fragmentShader,
+        1,
+        &fragmentShaderSource,
+        NULL);
+
+    glCompileShader(fragmentShader);
+
+    GLuint shaderProgram =
+        glCreateProgram();
+
+    glAttachShader(shaderProgram,
+        vertexShader);
+
+    glAttachShader(shaderProgram,
+        fragmentShader);
+
+    glLinkProgram(shaderProgram);
+
+    glDeleteShader(vertexShader);
+
+    glDeleteShader(fragmentShader);
+
+    // ======================================================
+    // OBJ
+    // ======================================================
+    std::vector<Vertex> vertices;
+
+    if (!cargarOBJ(
+        "12221_Cat_v1_l3.obj",
+        vertices))
+    {
+        return -1;
+    }
+
+    // ======================================================
+    // TEXTURA
+    // ======================================================
+    GLuint texture =
+        cargarTextura("Cat_diffuse.png");
+
+    // ======================================================
+    // VAO VBO
+    // ======================================================
+    GLuint VAO, VBO;
+
+    glGenVertexArrays(1, &VAO);
+
+    glGenBuffers(1, &VBO);
+
+    glBindVertexArray(VAO);
+
+    glBindBuffer(GL_ARRAY_BUFFER, VBO);
+
+    glBufferData(
+        GL_ARRAY_BUFFER,
+        vertices.size() * sizeof(Vertex),
+        vertices.data(),
+        GL_STATIC_DRAW);
+
+    // POSITION
+    glVertexAttribPointer(
+        0,
+        3,
+        GL_FLOAT,
+        GL_FALSE,
+        sizeof(Vertex),
+        (void*)0);
+
+    glEnableVertexAttribArray(0);
+
+    // UV
+    glVertexAttribPointer(
+        1,
+        2,
+        GL_FLOAT,
+        GL_FALSE,
+        sizeof(Vertex),
+        (void*)offsetof(Vertex, texCoords));
+
+    glEnableVertexAttribArray(1);
+
+    // NORMAL
+    glVertexAttribPointer(
+        2,
+        3,
+        GL_FLOAT,
+        GL_FALSE,
+        sizeof(Vertex),
+        (void*)offsetof(Vertex, normal));
+
+    glEnableVertexAttribArray(2);
+
+    // ======================================================
+    // CAMARA ORIGINAL
+    // ======================================================
+    glm::mat4 view =
+        glm::lookAt(
+            glm::vec3(0.0f, 15.0f, 100.0f),
+            glm::vec3(0.0f, 10.0f, 0.0f),
+            glm::vec3(0.0f, 1.0f, 0.0f));
+
+    glm::mat4 projection =
+        glm::perspective(
+            glm::radians(45.0f),
+            1.0f,
+            0.1f,
+            1000.0f);
+
+    // ======================================================
+    // LOOP
+    // ======================================================
+    while (!glfwWindowShouldClose(window))
+    {
+        glfwPollEvents();
+
+        glClearColor(
+            0.1f,
+            0.1f,
+            0.15f,
+            1.0f);
+
+        glClear(
+            GL_COLOR_BUFFER_BIT |
+            GL_DEPTH_BUFFER_BIT);
+
+        glUseProgram(shaderProgram);
+
+        glm::mat4 model =
+            glm::mat4(1.0f);
+
+        model = glm::rotate(
+            model,
+            glm::radians(-90.0f),
+            glm::vec3(1.0f, 0.0f, 0.0f));
+
+        model = glm::rotate(
+            model,
+            glm::radians(-35.0f),
+            glm::vec3(0.0f, 1.0f, 0.0f));
+
+        model = glm::scale(
+            model,
+            glm::vec3(0.5f));
+
+        glUniformMatrix4fv(
+            glGetUniformLocation(
+                shaderProgram,
+                "model"),
+            1,
+            GL_FALSE,
+            glm::value_ptr(model));
+
+        glUniformMatrix4fv(
+            glGetUniformLocation(
+                shaderProgram,
+                "view"),
+            1,
+            GL_FALSE,
+            glm::value_ptr(view));
+
+        glUniformMatrix4fv(
+            glGetUniformLocation(
+                shaderProgram,
+                "projection"),
+            1,
+            GL_FALSE,
+            glm::value_ptr(projection));
+
+        glActiveTexture(GL_TEXTURE0);
+
+        glBindTexture(
+            GL_TEXTURE_2D,
+            texture);
+
+        glUniform1i(
+            glGetUniformLocation(
+                shaderProgram,
+                "texture1"),
+            0);
+
+        glBindVertexArray(VAO);
+
+        glDrawArrays(
+            GL_TRIANGLES,
+            0,
+            (GLsizei)vertices.size());
+
+        glfwSwapBuffers(window);
+    }
+
+    // ======================================================
+    // LIMPIEZA
+    // ======================================================
+    glDeleteVertexArrays(1, &VAO);
+
+    glDeleteBuffers(1, &VBO);
+
+    glDeleteProgram(shaderProgram);
+
+    glfwDestroyWindow(window);
+
+    glfwTerminate();
+
+    return 0;
+}
